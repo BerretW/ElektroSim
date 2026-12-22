@@ -385,16 +385,42 @@ export const JsonComponentStudio: React.FC<JsonComponentStudioProps> = ({
               <div className="h-72 bg-[#07090E] border border-slate-800 rounded flex items-center justify-center overflow-hidden p-3">
                 {(() => {
                   const spec = previewDef.boardSpec!;
-                  const pCols = Math.max(4, Math.min(60, Math.round(spec.cols || 30)));
-                  const pRows = Math.max(4, Math.min(60, Math.round(spec.rows || 30)));
+                  const pCols = Math.max(4, Math.min(120, Math.round(spec.cols || 30)));
+                  const pRows = Math.max(4, Math.min(90, Math.round(spec.rows || 30)));
                   const step = 12;
                   const m = 16;
                   const w = (pCols - 1) * step + m * 2;
                   const h = (pRows - 1) * step + m * 2;
                   const trenches = new Set(spec.trenchRows ?? []);
                   const traces = expandBoardCopperTraces(spec);
+                  const bands: Array<{ yStart: number; yEnd: number }> = [];
+                  let bStart: number | null = null;
+                  for (let y = 0; y < pRows; y++) {
+                    if (trenches.has(y)) {
+                      if (bStart !== null) {
+                        bands.push({ yStart: bStart, yEnd: y - 1 });
+                        bStart = null;
+                      }
+                    } else if (bStart === null) {
+                      bStart = y;
+                    }
+                  }
+                  if (bStart !== null) bands.push({ yStart: bStart, yEnd: pRows - 1 });
                   return (
                     <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-full">
+                      <defs>
+                        <pattern
+                          id="studio-board-hole-pat"
+                          x={m - step / 2}
+                          y={m - step / 2}
+                          width={step}
+                          height={step}
+                          patternUnits="userSpaceOnUse"
+                        >
+                          <circle cx={step / 2} cy={step / 2} r={2.8} fill={spec.padColor} />
+                          <circle cx={step / 2} cy={step / 2} r={1.3} fill={spec.holeColor ?? '#07090E'} />
+                        </pattern>
+                      </defs>
                       <rect
                         x={1}
                         y={1}
@@ -435,16 +461,16 @@ export const JsonComponentStudio: React.FC<JsonComponentStudioProps> = ({
                           opacity={0.55}
                         />
                       ))}
-                      {Array.from({ length: pRows }, (_, y) =>
-                        trenches.has(y)
-                          ? null
-                          : Array.from({ length: pCols }, (_, x) => (
-                              <g key={`ph-${x}-${y}`}>
-                                <circle cx={m + x * step} cy={m + y * step} r={2.8} fill={spec.padColor} />
-                                <circle cx={m + x * step} cy={m + y * step} r={1.3} fill={spec.holeColor ?? '#07090E'} />
-                              </g>
-                            )),
-                      )}
+                      {bands.map((b, i) => (
+                        <rect
+                          key={`pb-${i}`}
+                          x={m - step / 2}
+                          y={m + b.yStart * step - step / 2}
+                          width={pCols * step}
+                          height={(b.yEnd - b.yStart + 1) * step}
+                          fill="url(#studio-board-hole-pat)"
+                        />
+                      ))}
                     </svg>
                   );
                 })()}

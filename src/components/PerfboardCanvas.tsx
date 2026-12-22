@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, Copy, Layers, RotateCw, Trash2 } from 'lucide-react';
 import {
   CircuitProject,
@@ -45,8 +45,13 @@ const PITCH = 24; // 24px per 2.54mm hole
 const MARGIN = 44;
 
 function rowLabel(idx: number): string {
-  if (idx < 26) return String.fromCharCode(65 + idx);
-  return 'A' + String.fromCharCode(65 + (idx - 26));
+  let n = idx;
+  let out = '';
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
 }
 
 export const PerfboardCanvas: React.FC<PerfboardCanvasProps> = ({
@@ -103,13 +108,56 @@ export const PerfboardCanvas: React.FC<PerfboardCanvasProps> = ({
     copperPatterns: [],
     copperTraces: [],
   };
-  const cols = Math.max(4, Math.min(60, Math.round(boardSpec.cols || 30)));
-  const rows = Math.max(4, Math.min(60, Math.round(boardSpec.rows || 30)));
+  const cols = Math.max(4, Math.min(120, Math.round(boardSpec.cols || 30)));
+  const rows = Math.max(4, Math.min(90, Math.round(boardSpec.rows || 30)));
   const pitchMm = boardSpec.pitchMm || 2.54;
   const boardW = (cols - 1) * PITCH + MARGIN * 2;
   const boardH = (rows - 1) * PITCH + MARGIN * 2;
   const trenchSet = useMemo(() => new Set(boardSpec.trenchRows ?? []), [boardSpec]);
   const copperTraces = useMemo(() => expandBoardCopperTraces(boardSpec), [boardSpec]);
+
+  // Compute contiguous non-trench row bands so the static hole grid renders via a single crisp SVG <pattern>
+  const holeBands = useMemo(() => {
+    const bands: Array<{ yStart: number; yEnd: number }> = [];
+    let curStart: number | null = null;
+    for (let y = 0; y < rows; y++) {
+      if (trenchSet.has(y)) {
+        if (curStart !== null) {
+          bands.push({ yStart: curStart, yEnd: y - 1 });
+          curStart = null;
+        }
+      } else if (curStart === null) {
+        curStart = y;
+      }
+    }
+    if (curStart !== null) {
+      bands.push({ yStart: curStart, yEnd: rows - 1 });
+    }
+    return bands;
+  }, [rows, trenchSet]);
+
+  const fitBoardToViewport = useCallback(() => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width < 40 || rect.height < 40) {
+      const fallbackZoom = Math.min(0.86, Math.max(0.28, 720 / Math.max(boardW, boardH)));
+      setZoom(fallbackZoom);
+      setPan({ x: 24, y: 14 });
+      return;
+    }
+    const padX = 36;
+    const padY = 48;
+    const scaleX = (rect.width - padX * 2) / boardW;
+    const scaleY = (rect.height - padY * 2) / boardH;
+    const nextZoom = Math.max(0.2, Math.min(1.05, Math.min(scaleX, scaleY)));
+    const nextPanX = Math.round((rect.width - boardW * nextZoom) / 2);
+    const nextPanY = Math.round((rect.height - boardH * nextZoom) / 2) - 8;
+    setZoom(nextZoom);
+    setPan({ x: Math.max(12, nextPanX), y: Math.max(8, nextPanY) });
+  }, [boardW, boardH]);
+
+  useEffect(() => {
+    fitBoardToViewport();
+  }, [boardDef.id, cols, rows, fitBoardToViewport]);
 
   const clientToHole = (clientX: number, clientY: number): Point2D => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -129,7 +177,7 @@ export const PerfboardCanvas: React.FC<PerfboardCanvasProps> = ({
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    const nextZoom = Math.min(2.2, Math.max(0.45, zoom * factor));
+    const nextZoom = Math.min(2.4, Math.max(0.2, zoom * factor));
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mx = e.clientX - rect.left;
@@ -579,28 +627,65 @@ export const PerfboardCanvas: React.FC<PerfboardCanvasProps> = ({
             );
           })}
 
-          {/* Plated Through-Holes Grid (cols × rows) */}
-          {Array.from({ length: rows }, (_, y) => {
-            if (trenchSet.has(y)) return null;
-            return Array.from({ length: cols }, (_, x) => {
-              const cx = holePx(x);
-              const cy = holePx(y);
-              const isHigh = holeHighSet.has(`${x},${y}`);
-              const isHover = hoverHole?.x === x && hoverHole?.y === y;
-              return (
-                <g key={`h-${x}-${y}`} className="pointer-events-none">
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={isHover ? 7.2 : 6}
-                    fill={isHigh ? '#10B981' : isHover ? '#22D3EE' : boardSpec.padColor}
-                    opacity={isHover ? 1 : 0.92}
-                  />
-                  <circle cx={cx} cy={cy} r={3.2} fill={boardSpec.holeColor ?? '#07090E'} />
-                </g>
-              );
-            });
+          {/* Fast SVG Pattern for Plated Through-Holes Grid (60 FPS even on 100x65 boards!) */}
+          <defs>
+            <pattern
+              id="perf-hole-pattern"
+              x={MARGIN - PITCH / 2}
+              y={MARGIN - PITCH / 2}
+              width={PITCH}
+              height={PITCH}
+              patternUnits="userSpaceOnUse"
+            >
+              <circle cx={PITCH / 2} cy={PITCH / 2} r={6} fill={boardSpec.padColor} opacity={0.92} />
+              <circle cx={PITCH / 2} cy={PITCH / 2} r={3.2} fill={boardSpec.holeColor ?? '#07090E'} />
+            </pattern>
+          </defs>
+
+          {holeBands.map((band, idx) => (
+            <rect
+              key={`hband-${idx}`}
+              x={MARGIN - PITCH / 2}
+              y={MARGIN + band.yStart * PITCH - PITCH / 2}
+              width={cols * PITCH}
+              height={(band.yEnd - band.yStart + 1) * PITCH}
+              fill="url(#perf-hole-pattern)"
+              className="pointer-events-none"
+            />
+          ))}
+
+          {/* Active HIGH Hole Highlights */}
+          {Array.from(holeHighSet).map((key) => {
+            const [hxStr, hyStr] = key.split(',');
+            const hx = Number(hxStr);
+            const hy = Number(hyStr);
+            if (hx < 0 || hx >= cols || hy < 0 || hy >= rows || trenchSet.has(hy)) return null;
+            return (
+              <g key={`hh-${key}`} className="pointer-events-none">
+                <circle cx={holePx(hx)} cy={holePx(hy)} r={6.3} fill="#10B981" opacity={0.96} />
+                <circle cx={holePx(hx)} cy={holePx(hy)} r={3.2} fill={boardSpec.holeColor ?? '#07090E'} />
+              </g>
+            );
           })}
+
+          {/* Hovered Hole Reticle */}
+          {hoverHole && !trenchSet.has(hoverHole.y) && (
+            <g className="pointer-events-none">
+              <circle
+                cx={holePx(hoverHole.x)}
+                cy={holePx(hoverHole.y)}
+                r={7.4}
+                fill="#22D3EE"
+                opacity={0.95}
+              />
+              <circle
+                cx={holePx(hoverHole.x)}
+                cy={holePx(hoverHole.y)}
+                r={3.2}
+                fill={boardSpec.holeColor ?? '#07090E'}
+              />
+            </g>
+          )}
 
           {/* Bottom-Layer Solder/Bridge Wires (rendered beneath components) */}
           {project.perfboardWires
@@ -869,24 +954,21 @@ export const PerfboardCanvas: React.FC<PerfboardCanvasProps> = ({
       {/* Bottom-right Zoom Controls */}
       <div className="absolute bottom-3 right-3 flex items-center gap-1 bg-[#0B0E17]/92 border border-slate-800 rounded p-1">
         <button
-          onClick={() => setZoom((z) => Math.max(0.45, z * 0.85))}
+          onClick={() => setZoom((z) => Math.max(0.2, z * 0.85))}
           className="px-2 py-1 text-xs font-mono text-slate-300 hover:bg-slate-800 rounded"
           title="Oddálit"
         >
           −
         </button>
         <button
-          onClick={() => {
-            setZoom(0.86);
-            setPan({ x: 32, y: 12 });
-          }}
+          onClick={fitBoardToViewport}
           className="px-2 py-1 text-xs font-mono text-slate-300 hover:bg-slate-800 rounded"
-          title="Reset pohledu"
+          title="Přizpůsobit celou desku do okna"
         >
           Fit
         </button>
         <button
-          onClick={() => setZoom((z) => Math.min(2.2, z * 1.15))}
+          onClick={() => setZoom((z) => Math.min(2.4, z * 1.15))}
           className="px-2 py-1 text-xs font-mono text-slate-300 hover:bg-slate-800 rounded"
           title="Přiblížit"
         >

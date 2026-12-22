@@ -708,7 +708,10 @@ export default function App() {
           {(
             [
               { id: 'schematic', label: 'Schéma' },
-              { id: 'perfboard', label: 'Deska 30×30' },
+              {
+                id: 'perfboard',
+                label: `Deska ${activeBoardDef.boardSpec?.cols ?? 30}×${activeBoardDef.boardSpec?.rows ?? 30}`,
+              },
               { id: 'json_studio', label: 'JSON Studio' },
               { id: 'demos', label: 'Ukázky' },
             ] as const

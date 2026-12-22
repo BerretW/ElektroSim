@@ -776,7 +776,13 @@ export const ComponentInspector: React.FC<ComponentInspectorProps> = ({
             {/* Perfboard Ratsnest Sync Summary */}
             <div className="p-2.5 bg-[#0F1421] border border-slate-800 rounded space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-200">Propojení desky 30×30</span>
+                <span className="font-medium text-slate-200">
+                  Propojení desky{' '}
+                  {(() => {
+                    const b = project.boardDefId ? compMap.get(project.boardDefId)?.boardSpec : undefined;
+                    return `${b?.cols ?? 30}×${b?.rows ?? 30}`;
+                  })()}
+                </span>
                 <span className="font-mono text-amber-300 tabular-nums">
                   {netlist.routedStats.routedPairs}/{netlist.routedStats.totalPairs}
                 </span>
