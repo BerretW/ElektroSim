@@ -1,0 +1,6 @@
+{
+  "name": "LogiLab Bench",
+  "description": "Real-time simulátor digitálních obvodů 74HCT, GAL16V8/22V10, ATmega328P, zvukových čipů SN76489AN/SAA1099 s editorem schémat, prototypovou deskou 30x30 (2,54 mm), osciloskopem, logickým analyzátorem a exportem do PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
